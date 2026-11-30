@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/CS50X-RGB/payments/internal/platform/apperr"
 	"github.com/CS50X-RGB/payments/internal/wallet/walletdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,7 +29,7 @@ const (
 )
 
 // ErrAccountNotFound is returned when an account does not exist.
-var ErrAccountNotFound = errors.New("wallet : account not found")
+var ErrAccountNotFound = fmt.Errorf("account %w", apperr.ErrNotFound.Error())
 
 // Store is the wallet's data access layer,often called a repository.It wraps
 // the sqlc queries and owns db transactions.
