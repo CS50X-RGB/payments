@@ -1,5 +1,5 @@
-// package apperr defined error our services share.They describe what
-// went wrong,not how to reportit;HTTp,and later gRPC,map them to codes;
+// Package apperr defines the errors our services share. They describe what
+// went wrong, not how to report it: HTTP, and later gRPC, map them to codes.
 package apperr
 
 import (
@@ -9,20 +9,21 @@ import (
 	"strings"
 )
 
+// Wrap these to add detail: fmt.Errorf("account %s: %w", id, apperr.ErrNotFound).
 var (
-	// ErrNotFound means the requested resource doesnt't exist/
-	ErrNotFound = errors.New("Not Found")
-	// ErrConflict means the request clashes with the current state,such as
+	// ErrNotFound means the requested resource doesn't exist.
+	ErrNotFound = errors.New("not found")
+	// ErrConflict means the request clashes with the current state, such as
 	// creating something that already exists.
 	ErrConflict = errors.New("conflict")
 )
 
-// ValidationError which fields of a request are invalid and why.
+// ValidationError reports which fields of a request are invalid, and why.
 type ValidationError struct {
 	Fields map[string]string
 }
 
-// Add records a problem with one fild.
+// Add records a problem with one field.
 func (v *ValidationError) Add(field, problem string) {
 	if v.Fields == nil {
 		v.Fields = make(map[string]string)
@@ -30,8 +31,8 @@ func (v *ValidationError) Add(field, problem string) {
 	v.Fields[field] = problem
 }
 
-// Err returns v if any field is invalidma dn nil otherwise.Always return
-// Err(), never v itself: a nil *ValidationError inside  an error isn't nil.
+// Err returns v if any field is invalid, and nil otherwise. Always return
+// Err(), never v itself: a nil *ValidationError inside an error isn't nil.
 func (v *ValidationError) Err() error {
 	if len(v.Fields) == 0 {
 		return nil
@@ -41,5 +42,23 @@ func (v *ValidationError) Err() error {
 
 func (v *ValidationError) Error() string {
 	fields := slices.Sorted(maps.Keys(v.Fields))
-	return "invalid input : " + strings.Join(fields, ", ")
+	return "invalid input: " + strings.Join(fields, ", ")
+}
+
+// RuleError means a request was valid, but breaks a business rule, like
+// spending more than a wallet holds. Code is a stable reason, like
+// insufficient_funds, that clients can branch on.
+type RuleError struct {
+	Code    string
+	Message string
+}
+
+// NewRule returns a RuleError. Declare one per rule as a package variable, and
+// wrap it to add detail: fmt.Errorf("wallet %s: %w", id, ErrInsufficientFunds).
+func NewRule(code, message string) *RuleError {
+	return &RuleError{Code: code, Message: message}
+}
+
+func (e *RuleError) Error() string {
+	return e.Message
 }
