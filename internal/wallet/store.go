@@ -29,7 +29,7 @@ const (
 )
 
 // ErrAccountNotFound is returned when an account does not exist.
-var ErrAccountNotFound = fmt.Errorf("account %w", apperr.ErrNotFound.Error())
+var ErrAccountNotFound = fmt.Errorf("account %w", apperr.ErrNotFound)
 
 // Store is the wallet's data access layer,often called a repository.It wraps
 // the sqlc queries and owns db transactions.

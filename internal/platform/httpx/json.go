@@ -62,21 +62,39 @@ func decodeError(err error) error {
 	var syntaxErr *json.SyntaxError
 	var typeErr *json.UnmarshalTypeError
 	var sizeErr *http.MaxBytesError
+
 	switch {
 	case errors.Is(err, io.EOF):
 		return badRequest("body must not be empty")
+
 	case errors.As(err, &syntaxErr):
-		return badRequest(fmt.Sprintf("malformed JSON at byte %d", syntaxErr.Offset))
+		return badRequest("malformed JSON")
+
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		return badRequest("malformed JSON")
+
 	case errors.As(err, &typeErr):
-		return badRequest(fmt.Sprintf("field %q must be of type %s", typeErr.Field, typeErr.Type))
-	case strings.HasPrefix(err.Error(), "json: unknwon field"):
-		// encoding /json has no error type for this case,only the message
-		return badRequest(strings.TrimPrefix(err.Error(), "json: "))
+		return badRequest(fmt.Sprintf(
+			"field %q must be of type %s",
+			typeErr.Field,
+			typeErr.Type,
+		))
+
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		field := strings.Trim(strings.TrimPrefix(
+			err.Error(),
+			"json: unknown field ",
+		), `"`)
+		return badRequest("unknown field " + field)
+
 	case errors.As(err, &sizeErr):
-		msg := fmt.Sprintf("body must be mosy %d bytes", sizeErr.Limit)
-		return &requestError{http.StatusRequestEntityTooLarge, "body_too_large", msg}
+		msg := fmt.Sprintf("body must be at at most %d bytes", sizeErr.Limit)
+		return &requestError{
+			http.StatusRequestEntityTooLarge,
+			"body_too_large",
+			msg,
+		}
+
 	default:
 		return badRequest("invalid JSON body")
 	}

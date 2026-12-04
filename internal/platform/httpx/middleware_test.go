@@ -113,7 +113,7 @@ func TestChainOrder(t *testing.T) {
 			})
 		}
 	}
-	h := httpx.Chain(http.NotFoundHandler(), mark("first"), mark("second"), mark("thrid"))
+	h := httpx.Chain(http.NotFoundHandler(), mark("first"), mark("second"), mark("third"))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 
 	if want := []string{"first", "second", "third"}; !slices.Equal(order, want) {

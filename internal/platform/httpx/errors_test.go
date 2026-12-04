@@ -23,18 +23,25 @@ type errorResponse struct {
 
 func decodeError(t *testing.T, rr *httptest.ResponseRecorder) errorResponse {
 	t.Helper()
+
 	if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q,want application/json", ct)
+		t.Errorf("Content-Type = %q, want application/json", ct)
 	}
+
 	var body errorResponse
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode error body %q:%v", rr.Body, err)
+		t.Fatalf("decode error body %q: %v", rr.Body, err)
 	}
+
 	return body
 }
 
 func TestError(t *testing.T) {
-	invalid := &apperr.ValidationError{}
+	invalid := &apperr.ValidationError{
+		Fields: map[string]string{
+			"amount": "must be positive",
+		},
+	}
 
 	tests := []struct {
 		name    string
@@ -44,46 +51,54 @@ func TestError(t *testing.T) {
 		message string
 	}{
 		{
-			"not found",
-			fmt.Errorf("account 42: %w", apperr.ErrNotFound),
-			404,
-			"not_found",
-			"account 42: not found",
+			name:    "not found",
+			err:     fmt.Errorf("account 42: %w", apperr.ErrNotFound),
+			status:  404,
+			code:    "not_found",
+			message: "account 42: not found",
 		},
 		{
-			"conflict",
-			fmt.Errorf("wallet exists: %w", apperr.ErrConflict),
-			409,
-			"conflict",
-			"wallet exists: conflict",
+			name:    "conflict",
+			err:     fmt.Errorf("wallet exists: %w", apperr.ErrConflict),
+			status:  409,
+			code:    "conflict",
+			message: "wallet exists: conflict",
 		},
 		{
-			"validation",
-			invalid.Err(),
-			422,
-			"invalid_input",
-			"invalid input : amount",
+			name:    "validation",
+			err:     invalid.Err(),
+			status:  422,
+			code:    "invalid_input",
+			message: "invalid input: amount",
 		},
 		{
-			"internal",
-			errors.New("dial tcp 10.0.0.7:5432: refused"),
-			500,
-			"internal",
-			"internal server error",
+			name:    "internal",
+			err:     errors.New("dial tcp 10.0.0.7:5432: refused"),
+			status:  500,
+			code:    "internal",
+			message: "internal server error",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rr := httptest.NewRecorder()
-			httpx.Error(rr, httptest.NewRequest("GET", "/", nil), tt.err)
+			req := httptest.NewRequest("GET", "/", nil)
+
+			httpx.Error(rr, req, tt.err)
 
 			if rr.Code != tt.status {
-				t.Errorf("status = %d,want %d", rr.Code, tt.status)
+				t.Errorf("status = %d, want %d", rr.Code, tt.status)
 			}
+
 			body := decodeError(t, rr)
-			if body.Error.Code != tt.code || body.Error.Message != tt.message {
-				t.Errorf("got %q %q,want %q %q", body.Error.Code, body.Error.Message, tt.code, tt.message)
+
+			if body.Error.Code != tt.code {
+				t.Errorf("code = %q, want %q", body.Error.Code, tt.code)
+			}
+
+			if body.Error.Message != tt.message {
+				t.Errorf("message = %q, want %q", body.Error.Message, tt.message)
 			}
 		})
 	}

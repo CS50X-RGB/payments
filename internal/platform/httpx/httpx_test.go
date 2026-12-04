@@ -23,17 +23,20 @@ func TestDecodeJSON(t *testing.T) {
 			"",
 		},
 		{
-			"empty", ``, 400, "body must not be empty",
+			"empty",
+			``,
+			400,
+			"body must not be empty",
 		},
 		{
 			"malformed",
-			`{"amount" : 5}`,
+			`{"amount" : 5`,
 			400,
 			"malformed JSON",
 		},
 		{
 			"wrong_type",
-			`{"amount" : 500}`,
+			`{"amount" : "500"}`,
 			400,
 			`field "amount" must be of type int64`,
 		},
