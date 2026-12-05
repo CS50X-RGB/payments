@@ -12,6 +12,7 @@ import (
 	"github.com/CS50X-RGB/payments/internal/platform/apperr"
 	"github.com/CS50X-RGB/payments/internal/wallet/walletdb"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -21,15 +22,23 @@ type (
 	Entry          = walletdb.Entry
 	NewAccount     = walletdb.CreateAccountParams
 	Direction      = walletdb.EntryDirection
+	Kind           = walletdb.AccountKind
 )
 
 const (
 	Credit = walletdb.EntryDirectionCredit
 	Debit  = walletdb.EntryDirectionDebit
+
+	KindWallet = walletdb.AccountKindWallet
+	KindSystem = walletdb.AccountKindSystem
 )
 
 // ErrAccountNotFound is returned when an account does not exist.
 var ErrAccountNotFound = fmt.Errorf("account %w", apperr.ErrNotFound)
+
+// ErrAcountExists is return when an account would break a uniqueness rule:
+// one wallet per owner and currency,one system account per name and currency.
+var ErrAcountExists = fmt.Errorf("%w : account already exists", apperr.ErrConflict)
 
 // Store is the wallet's data access layer,often called a repository.It wraps
 // the sqlc queries and owns db transactions.
@@ -47,9 +56,30 @@ func NewStore(pool *pgxpool.Pool) *Store {
 // CreateAccount() opens a new account.OwnerId is nil for system accounts.
 func (s *Store) CreateAccount(ctx context.Context, a NewAccount) (Account, error) {
 	acc, err := s.q.CreateAccount(ctx, a)
+	if isUniqueViolation(err) {
+		return Account{}, ErrAcountExists
+	}
 	if err != nil {
 		return Account{}, fmt.Errorf("create Account: %w", err)
 	}
+	return acc, nil
+}
+
+// SystemAccount returns one of our own naccount s by name and currency,like the settlement accont for USD.
+func (s *Store) SystemAccount(ctx context.Context, name, currency string) (Account, error) {
+	acc, err := s.q.GetSystemAccount(ctx, walletdb.GetSystemAccountParams{
+		Name:     name,
+		Currency: currency,
+	})
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Account{}, ErrAccountNotFound
+	}
+
+	if err != nil {
+		return Account{}, fmt.Errorf("get system account %s %s: %w", name, currency, err)
+	}
+
 	return acc, nil
 }
 
@@ -94,4 +124,10 @@ func (s *Store) Entries(ctx context.Context, id uuid.UUID, before int64, limit i
 		return nil, fmt.Errorf("list entries %s: %w", id, err)
 	}
 	return entries, nil
+}
+
+// isUniqueViolation reports wheather err is Postgres rejecting a duplicate
+func isUniqueViolation(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pgErr.Code == "23505"
 }
