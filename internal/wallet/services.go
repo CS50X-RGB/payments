@@ -2,9 +2,11 @@ package wallet
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -134,4 +136,62 @@ func (s *Service) Deposit(ctx context.Context, walletId uuid.UUID, account Money
 			{AccountID: w.ID, Direction: Credit, Amount: account.Amount, Cuurency: w.Currency},
 		},
 	})
+}
+
+// Page sizes for listing entries
+const (
+	DefaultPageSize = 20
+	NextPageSize    = 100
+)
+
+// EntryPage is one page of wallet entries newest first.NextCursor
+// fetches the page after it,and is empty on the last page.
+type EntryPage struct {
+	Entries    []Entry
+	NextCursor string
+}
+
+const MaxPageSize = 20
+
+// Entries returns a page of a wallet's entries.An empty cursor starts at the
+// newest entry.
+func (s *Service) Entries(ctx context.Context, walletId uuid.UUID, cursor string, limit int) (EntryPage, error) {
+	var v apperr.ValidationError
+	if limit < 1 || limit > MaxPageSize {
+		v.Add("limit", fmt.Sprintf("must be between 1 and %d", MaxPageSize))
+	}
+	before, err := s.decodeCursor(cursor)
+	if err != nil {
+		v.Add("cursor", "invalid cursor")
+	}
+	if _, err := s.Wallet(ctx, walletId); err != nil {
+		return EntryPage{}, err
+	}
+	// Fetch one entry more than the page holds.If it comes back,there
+	// another page,and we know without counting anything.
+	entries, err := s.store.Entries(ctx, walletId, before, int32(limit+1))
+	if err != nil {
+		return EntryPage{}, err
+	}
+	page := EntryPage{Entries: entries}
+	if len(entries) > limit {
+		page.Entries = entries[:limit]
+		page.NextCursor = s.encodeCursor(entries[limit-1].ID)
+	}
+	return page, nil
+}
+
+func (s *Service) encodeCursor(id int64) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(id, 10)))
+}
+
+func (s *Service) decodeCursor(cursor string) (int64, error) {
+	if cursor == "" {
+		return 0, nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(string(b), 10, 64)
 }
