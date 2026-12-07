@@ -33,7 +33,7 @@ func writeBody(w http.ResponseWriter, status int, body []byte) {
 // DecodeJSON reads the request body into dst.It is strict on purpose: one
 // JSON value,at most 1 MiB,and fields that dst doesnt have.Problems
 // come back as errors that Errors turns into a 400 or a 413
-func DecondeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {

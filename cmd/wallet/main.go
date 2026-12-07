@@ -15,6 +15,7 @@ import (
 	"github.com/CS50X-RGB/payments/internal/platform/httpx"
 	"github.com/CS50X-RGB/payments/internal/platform/logging"
 	"github.com/CS50X-RGB/payments/internal/postgres"
+	"github.com/CS50X-RGB/payments/internal/wallet"
 )
 
 // version is stamped at build time: go build -ldflags "-X main.version=v1.2.3"
@@ -69,6 +70,8 @@ func main() {
 		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ready"})
 	})
 
+	svc := wallet.NewService(wallet.NewStore(pool))
+	wallet.NewHandler(svc).Register(mux)
 	mux.HandleFunc("/", httpx.NotFound)
 
 	srv := &http.Server{

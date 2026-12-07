@@ -66,7 +66,7 @@ func TestDecodeJSON(t *testing.T) {
 				var in struct {
 					Amount int64 `json:"amount"`
 				}
-				if err := httpx.DecondeJSON(w, r, &in); err != nil {
+				if err := httpx.DecodeJSON(w, r, &in); err != nil {
 					httpx.Error(w, r, err)
 					return
 				}
