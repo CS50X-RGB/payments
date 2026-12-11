@@ -1,6 +1,7 @@
 package wallet
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -18,6 +19,19 @@ var ErrInsufficientFunds = apperr.NewRule("insufficient_funds", "insufficient fu
 func (s *Store) Transfer(ctx context.Context, from, to uuid.UUID, amount int64, currency string) (Transaction, error) {
 	var posted Transaction
 	err := s.inTx(ctx, func(q *walletdb.Queries) error {
+		// Lock both accounts until we commit.another Transfer that touches
+		// either one wallets one wait right here,so the balance before stays true.
+		first, second := from, to
+
+		if bytes.Compare(from[:], to[:]) > 0 {
+			first, second = to, from
+		}
+		for _, id := range []uuid.UUID{first, second} {
+			if _, err := q.LockAccount(ctx, id); err != nil {
+				return fmt.Errorf("lock aaccount %s:%w", id, err)
+			}
+		}
+
 		b, err := q.GetAccountBalance(ctx, from)
 		if err != nil {
 			return fmt.Errorf("got balance %s:%s", from, err)

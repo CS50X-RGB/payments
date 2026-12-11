@@ -144,3 +144,18 @@ func (q *Queries) ListAccountsByOwner(ctx context.Context, ownerID *uuid.UUID) (
 	}
 	return items, nil
 }
+
+const lockAccount = `-- name: LockAccount :one
+SELECT id FROM accounts
+WHERE id = $1
+FOR UPDATE
+`
+
+// Locks an accounts row untill the end of the transaction.Anyone elsse
+// who locks it waits until we commit or roll back.
+func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAccount, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}

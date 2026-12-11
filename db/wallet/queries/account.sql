@@ -22,3 +22,11 @@ ORDER BY created_at;
 SELECT *
 FROM account_balance
 WHERE account_id = $1;
+
+
+-- name: LockAccount :one
+-- Locks an accounts row untill the end of the transaction.Anyone elsse 
+-- who locks it waits until we commit or roll back.
+SELECT id FROM accounts
+WHERE id = $1
+FOR UPDATE;
