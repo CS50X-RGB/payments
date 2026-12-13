@@ -37,7 +37,7 @@ func (s *Store) Transfer(ctx context.Context, from, to uuid.UUID, amount int64, 
 			return fmt.Errorf("got balance %s:%s", from, err)
 		}
 		if b.Balance < amount {
-			return fmt.Errorf("wallet %s:%v", from, ErrInsufficientFunds)
+			return fmt.Errorf("wallet %s:%w", from, ErrInsufficientFunds)
 		}
 
 		posted, err = insertTransaction(ctx, q, NewTransaction{

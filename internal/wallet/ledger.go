@@ -6,6 +6,7 @@ import (
 
 	"github.com/CS50X-RGB/payments/internal/wallet/walletdb"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Posting is one line of transaction: money in or out of one account
@@ -29,7 +30,7 @@ type Transaction struct {
 // inTx runs fn inside a db transaction,handing it queries bound to that
 // transaction.It commits when fn returns nil,and rolls back otherwise
 func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return fmt.Errorf("begin : %w", err)
 	}
