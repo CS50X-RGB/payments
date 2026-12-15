@@ -37,7 +37,7 @@ func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) er
 }
 
 func (s *Store) tryTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin : %w", err)
 	}
