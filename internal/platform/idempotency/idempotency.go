@@ -1,0 +1,46 @@
+package idempotency
+
+// package idempotency make requests that move omney safe to retry.
+// Clients send a unique idempotency key each request.The first request with a
+// key runs.A retry with the same key gets the first response back,byte for
+// byte,instead of running again.
+import (
+	"net/http"
+
+	"github.com/CS50X-RGB/payments/internal/platform/httpx"
+)
+
+// The headers : the key a client sendsand the one that amrks a replay.
+const (
+	KeyHeader      = "Idempotency-Key"
+	ReplayedHeader = "Idempotency-Replayed"
+)
+
+// Errors for requests that cant run with the key they sent.
+var (
+	ErrKeyRequired = httpx.NewError(http.StatusBadRequest, "idempotency_key_required", "requests that move money need an Idempotency-Key header,of 1 to 255 characters")
+	ErrKeyReused   = httpx.NewError(http.StatusUnprocessableEntity, "idempotency_key_reused", "this Idempotency-Key was already used for a different request")
+	ErrInProgress  = httpx.NewError(http.StatusConflict, "request_in_progress", "a request with this Idempotency-Key is still in progress,retry later")
+)
+
+// A Key names one operation: the key a client sent, the caller that sent it,
+// and a fingerprint of the request it came with.
+type Key struct {
+	Scope       string
+	Value       string
+	Fingerprint []byte
+}
+
+// NewKey reads the Idempotency-Key header of r.Scope is the caller ,and req
+// is decoded request body,for the fingerprint
+func NewKey(r *http.Request, scope string, req any) (Key, error) {
+	value := r.Header.Get(KeyHeader)
+	if value == "" || len(value) > 255 {
+		return Key{}, ErrKeyRequired
+	}
+	fp, err := Fingerprint(r.Method, r.URL.Path, req)
+	if err != nil {
+		return Key{}, err
+	}
+	return Key{Scope: scope, Value: value, Fingerprint: fp}, nil
+}

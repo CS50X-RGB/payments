@@ -179,6 +179,8 @@ func (h *Handler) listEntries(w http.ResponseWriter, r *http.Request) error {
 			CreatedAt:     e.CreatedAt,
 		}
 	}
+	// For this demo only: a slow n/w,after the money already moved.
+	time.Sleep(2 * time.Second)
 	httpx.WriteJSON(w, r, http.StatusOK, resp)
 	return nil
 }
