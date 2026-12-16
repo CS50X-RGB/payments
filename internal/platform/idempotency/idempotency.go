@@ -5,6 +5,9 @@ package idempotency
 // key runs.A retry with the same key gets the first response back,byte for
 // byte,instead of running again.
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/CS50X-RGB/payments/internal/platform/httpx"
@@ -43,4 +46,18 @@ func NewKey(r *http.Request, scope string, req any) (Key, error) {
 		return Key{}, err
 	}
 	return Key{Scope: scope, Value: value, Fingerprint: fp}, nil
+}
+
+// Fingerprint hashes a req Method,path and canoical body with SHA-256.
+// The canoical body is req,the decoded body,encoded again:spaces and the
+// order of fields dont chanage it,but any value does.
+func Fingerprint(method, path string, req any) ([]byte, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("fingerprint: %w", err)
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s %s\n", method, path)
+	h.Write(body)
+	return h.Sum(nil), nil
 }
