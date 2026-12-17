@@ -61,3 +61,30 @@ func Fingerprint(method, path string, req any) ([]byte, error) {
 	h.Write(body)
 	return h.Sum(nil), nil
 }
+
+// Response is what we answered for a key
+type Response struct {
+	Status   int
+	Body     []byte
+	Replayed bool // sent before and stored
+}
+
+// JSON returns a response with v as its body ,encoded as http.WriteJSON would.
+func JSON(status int, v any) (Response, error) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return Response{}, fmt.Errorf("encode response: %w", err)
+	}
+	return Response{Status: status, Body: append(body, '\n')}, nil
+}
+
+// Write sends the response.A replay says so in a header,and is otherwise
+// exactly what the first request get.
+func (resp Response) Write(w http.ResponseWriter) {
+	if resp.Replayed {
+		w.Header().Set(ReplayedHeader, "true")
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.Status)
+	w.Write(resp.Body)
+}
