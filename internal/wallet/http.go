@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/CS50X-RGB/payments/internal/platform/httpx"
+	"github.com/CS50X-RGB/payments/internal/platform/idempotency"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // The API's JSON shapes.They are separate from the database models on
@@ -54,12 +56,14 @@ func toWallet(a Account) walletResponse {
 // HandlerFunc serves the wallet API over HTTP.It only translates: JSON and URLs
 // in,calls to the Service,JSON out.The rules live in the Service.
 type Handler struct {
-	svc *Service
+	svc  *Service
+	keys *idempotency.Store
 }
 
-// NewHandler returns a Handler that servers svc
-func NewHandler(svc *Service) *Handler {
-	return &Handler{svc: svc}
+// NewHandler returns a Handler that servers svc.Requests that move money run
+// once per idempotency key,and keys keeps those.
+func NewHandler(svc *Service, keys *idempotency.Store) *Handler {
+	return &Handler{svc: svc, keys: keys}
 }
 
 // Register adds the wallet APIs routes to mux.
@@ -80,6 +84,34 @@ func walletID(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, ErrAccountNotFound
 	}
 	return id, nil
+}
+
+// caller names who sent a request.Clients choose their idempotency keys,so a
+// key is only unique per caller.Until we authenticate callers,every request
+// comes from the same one .
+func caller(*http.Request) string {
+	return "anonymous"
+}
+
+// idempotent runs a request that moves money once per idempotency key.req is
+// the decoded request body,for the key's fingerprint,do runs inside the
+// db transaction that completes the key,with a Service vound to it,so
+// the money and the key completes together,or not at all
+func (h *Handler) idempotent(
+	w http.ResponseWriter, r *http.Request, req any, do func(svc *Service) (idempotency.Response, error),
+) error {
+	key, err := idempotency.NewKey(r, caller(r), req)
+	if err != nil {
+		return err
+	}
+	resp, err := h.keys.Run(r.Context(), key, func(tx pgx.Tx) (idempotency.Response, error) {
+		return do(h.svc.WithTx(tx))
+	})
+	if err != nil {
+		return err
+	}
+	resp.Write(w)
+	return nil
 }
 
 func (h *Handler) createWallet(w http.ResponseWriter, r *http.Request) error {
@@ -140,17 +172,20 @@ func (h *Handler) deposit(w http.ResponseWriter, r *http.Request) error {
 	if err = httpx.DecodeJSON(w, r, &amount); err != nil {
 		return err
 	}
-	tx, err := h.svc.Deposit(r.Context(), id, amount)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, r, http.StatusCreated, depositResponse{
-		TransactionID: tx.ID,
-		WalletID:      id,
-		Amount:        amount,
-		CreatedAt:     tx.CreatedAt,
+	return h.idempotent(w, r, req, func(svc *Service) (idempotency.Response, error) {
+		amount := Money{Amount: req.Amount, Currency: req.Currency}
+		tx, err := svc.Transfer(r.Context(), req.From, req.To, amount)
+		if err != nil {
+			return idempotency.Response{}, err
+		}
+		return idempotency.JSON(http.StatusCreated, transferResponse{
+			TransactionID: tx.TransactionID,
+			From:          tx.From,
+			To:            tx.To,
+			Amount:        amount,
+			CreatedAt:     tx.CreatedAt,
+		})
 	})
-	return nil
 }
 
 func (h *Handler) listEntries(w http.ResponseWriter, r *http.Request) error {

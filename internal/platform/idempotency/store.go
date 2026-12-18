@@ -5,9 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
-	"github.com/jackc/pgx"
+	"github.com/CS50X-RGB/payments/internal/platform/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -110,26 +111,86 @@ func (s *Store) attempt(ctx context.Context, k Key, work func(tx pgx.Tx) (Respon
 	// READ commiteed,like the wallets own transactions: the row locks that
 	// work takes rely on it.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
-
 	if err != nil {
-		return Response{},fmt.Errorf("begin : %w",err)
+		return Response{}, fmt.Errorf("begin : %w", err)
 	}
 	defer tx.Rollback(ctx)
-	resp,err := work(tx)
+	resp, err := work(tx)
 	if err != nil {
-		return Response{},err
+		return Response{}, err
 	}
-	// Complete the key in the same transaction as the work.the status check 
-	// proves the key is still ours: if another request completed it first,we 
+	// Complete the key in the same transaction as the work.the status check
+	// proves the key is still ours: if another request completed it first,we
 	// roll back,and our work enevr happened.
-	tag,err :== tx.Exec(ctx,`UPDATE idempotency_keys SET status = 'completed',response_code = $3,response_body = $4,completed_at = now() 
-			WHERE scope = $1 AND key = $2 AND status = 'in_progress'`,k.Scope,k.Value,resp.Status,resp.Body)
-
+	tag, err := tx.Exec(ctx, `UPDATE idempotency_keys SET status = 'completed',response_code = $3,response_body = $4,completed_at = now() 
+			WHERE scope = $1 AND key = $2 AND status = 'in_progress'`, k.Scope, k.Value, resp.Status, resp.Body)
 	if err != nil {
-		return Response{},fmt.Errorf("complete key : %w",err)
+		return Response{}, fmt.Errorf("complete key : %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return Response{},ErrInProgress
+		return Response{}, ErrInProgress
 	}
-	// TODO 
+	// TODO
+	if err := tx.Commit(ctx); err != nil {
+		return Response{}, fmt.Errorf("commit : %w", err)
+	}
+	return resp, nil
+}
+
+// Run runs work once per key.The first request with a key runs work inside a
+// db transaction,and stores its response in that sma transaction,so both commit
+// or neither does.A retry with the same key and request gets
+// the stored response back and work doesnt run again
+func (s *Store) Run(ctx context.Context, k Key, work func(tx pgx.Tx) (Response, error)) (Response, error) {
+	resp, err := s.claim(ctx, k)
+	if err != nil {
+		return resp, err
+	}
+
+	err = postgres.Retry(ctx, func() error {
+		var err error
+		resp, err = s.attempt(ctx, k, work)
+		return err
+	})
+	if err != nil {
+		// The transaction rolled back,so nothing happened.Let go of the key,
+		// so the client can fix the request,and send it again with that key.if err != nil {
+		s.release(ctx, k)
+		return Response{}, err
+	}
+	return resp, nil
+}
+
+// release deletes k's claim after its work failed.so the key can run again .
+func (s *Store) release(ctx context.Context, k Key) {
+	// Release it even if the client hung up,which cancels ctx .
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM idempotency_keys 
+		WHERE scope = $1 AND key = $2 AND status = 'in_progress'
+	`, k.Scope, k.Value)
+	if err != nil {
+		// Not fatal : the lease runs out,and a retry takes the key over.
+		slog.WarnContext(ctx, "release idempotency_keys", "err", err)
+	}
+}
+
+// Cleamup deletes expired keys inerval,until ctx is canceled.
+func (s *Store) Cleamup(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		tag, err := s.pool.Exec(ctx, `DELETE FROM idempotency_keys WHERE expires_at < now()`)
+		if err != nil {
+			slog.WarnContext(ctx, "delete expired idempotency_keys", "err", err)
+			continue
+		}
+		slog.InfoContext(ctx, "deleted expired idempotency_keys", "count", tag.RowsAffected())
+	}
 }

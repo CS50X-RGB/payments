@@ -28,9 +28,20 @@ type Transaction struct {
 	Enties []Entry `json:"entries"`
 }
 
+// WithTx returns a Service thar does all its work inside tx,the callers
+// db transaction.See Store.WithTx
+func (s *Store) WithTx(tx pgx.Tx) *Service {
+	return &Service{store: s.store.WithTx(tx)}
+}
+
 // inTx runs fn inside a db transaction,handing it queries bound to that
-// transaction.It commits when fn returns nil,and rolls back otherwise
+// transaction.It commits when fn returns nil,and rolls back otherwise.If the
+// transaction collides with another one,all of it runs again ,fn included.
+// A store from withTx is already inside its caller transaction: fn just joins it.
 func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
+	if s.tx != nil {
+		return fn(s.q)
+	}
 	return postgres.Retry(ctx, func() error {
 		return s.tryTx(ctx, fn)
 	})
