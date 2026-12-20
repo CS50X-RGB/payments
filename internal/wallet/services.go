@@ -11,6 +11,7 @@ import (
 
 	"github.com/CS50X-RGB/payments/internal/platform/apperr"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // SettlementAccount names the system account that funds deposits: the money
@@ -46,6 +47,10 @@ func NewService(store *Store) *Service {
 
 // currencyCode matches the shape of an ISO 4217 code, like USD or EUR.
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
+func (s *Service) WithTx(tx pgx.Tx) *Service {
+	return &Service{store: s.store.WithTx(tx)}
+}
 
 // CreateWallet opens a wallet for an owner, in one currency. An owner can
 // have one wallet per currency.
