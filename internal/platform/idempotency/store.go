@@ -32,6 +32,31 @@ func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
+/*
+// Run runs work once per key.The first request with a key runs work inside a
+// db transaction,and stores its response in that same transaction,so
+// both commitmor neither does.A retry with the same key and request gets
+// the stored response back,and work doesnt run again.
+func (s *Store) Run(ctx context.Context, k Key, work func(tx pgx.Tx) (Response, error)) (Response, error) {
+	resp, err := s.claim(ctx, k)
+	if err != nil || resp.Replayed {
+		return resp, err
+	}
+
+	err = postgres.Retry(ctx, func() error {
+		var err error
+		resp, err = s.attempt(ctx, k, work)
+		return err
+	})
+	if err != nil {
+		// The transaction rolled back,so nothing happened .Let go of the key,
+		// so the client can fix the request,and send it again with that key.
+		s.release(ctx, k)
+		return Response{}, err
+	}
+	return resp, nil
+}
+*/
 // claims marks k as in progress,so that this request can run it.
 // It k exists it returns the response to replay,or the reason this request cant run .
 func (s *Store) claim(ctx context.Context, k Key) (Response, error) {
@@ -177,7 +202,7 @@ func (s *Store) release(ctx context.Context, k Key) {
 }
 
 // Cleamup deletes expired keys inerval,until ctx is canceled.
-func (s *Store) Cleamup(ctx context.Context, interval time.Duration) {
+func (s *Store) Cleanup(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
