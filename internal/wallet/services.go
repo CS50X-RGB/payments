@@ -45,12 +45,14 @@ func NewService(store *Store) *Service {
 	return &Service{store: store}
 }
 
-// currencyCode matches the shape of an ISO 4217 code, like USD or EUR.
-var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
-
+// WithTx returns a Service that does all its work inside tx, the caller's
+// database transaction. See Store.WithTx.
 func (s *Service) WithTx(tx pgx.Tx) *Service {
 	return &Service{store: s.store.WithTx(tx)}
 }
+
+// currencyCode matches the shape of an ISO 4217 code, like USD or EUR.
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // CreateWallet opens a wallet for an owner, in one currency. An owner can
 // have one wallet per currency.
@@ -66,6 +68,7 @@ func (s *Service) CreateWallet(ctx context.Context, ownerID, currency string) (A
 	if err := v.Err(); err != nil {
 		return Account{}, err
 	}
+
 	// We support a currency when we have a settlement account to fund it.
 	_, err = s.store.SystemAccount(ctx, SettlementAccount, currency)
 	if errors.Is(err, ErrAccountNotFound) {
@@ -75,6 +78,7 @@ func (s *Service) CreateWallet(ctx context.Context, ownerID, currency string) (A
 	if err != nil {
 		return Account{}, err
 	}
+
 	acc, err := s.store.CreateAccount(ctx, NewAccount{
 		Kind:          KindWallet,
 		OwnerID:       &owner,
@@ -112,6 +116,7 @@ func (s *Service) Balance(ctx context.Context, id uuid.UUID) (AccountBalance, er
 func (s *Service) Deposit(ctx context.Context, walletID uuid.UUID, amount Money) (Transaction, error) {
 	var v apperr.ValidationError
 	checkAmount(&v, amount.Amount)
+
 	w, err := s.Wallet(ctx, walletID)
 	if err != nil {
 		return Transaction{}, err
@@ -124,6 +129,7 @@ func (s *Service) Deposit(ctx context.Context, walletID uuid.UUID, amount Money)
 	if err := v.Err(); err != nil {
 		return Transaction{}, err
 	}
+
 	settlement, err := s.store.SystemAccount(ctx, SettlementAccount, w.Currency)
 	if err != nil {
 		// %v, not %w: a missing settlement account is our bug, so the client
@@ -171,6 +177,7 @@ func (s *Service) Transfer(ctx context.Context, fromID, toID string, amount Mone
 	if err != nil {
 		return Transfer{}, err
 	}
+
 	// Compare the wallets only when both exist.
 	if from.ID != uuid.Nil && to.ID != uuid.Nil {
 		switch {
@@ -185,6 +192,7 @@ func (s *Service) Transfer(ctx context.Context, fromID, toID string, amount Mone
 	if err := v.Err(); err != nil {
 		return Transfer{}, err
 	}
+
 	tx, err := s.store.Transfer(ctx, from.ID, to.ID, amount.Amount, amount.Currency)
 	if err != nil {
 		return Transfer{}, err
@@ -245,6 +253,7 @@ func (s *Service) Entries(ctx context.Context, walletID uuid.UUID, cursor string
 	if _, err := s.Wallet(ctx, walletID); err != nil {
 		return EntryPage{}, err
 	}
+
 	// Fetch one entry more than the page holds. If it comes back, there's
 	// another page, and we know without counting anything.
 	entries, err := s.store.Entries(ctx, walletID, before, int32(limit+1))

@@ -28,16 +28,11 @@ type Transaction struct {
 	Enties []Entry `json:"entries"`
 }
 
-// WithTx returns a Service thar does all its work inside tx,the callers
-// db transaction.See Store.WithTx
-func (s *Store) WithTx(tx pgx.Tx) *Service {
-	return &Service{store: s.store.WithTx(tx)}
-}
-
-// inTx runs fn inside a db transaction,handing it queries bound to that
-// transaction.It commits when fn returns nil,and rolls back otherwise.If the
-// transaction collides with another one,all of it runs again ,fn included.
-// A store from withTx is already inside its caller transaction: fn just joins it.
+// inTx runs fn inside a database transaction, handing it queries bound to that
+// transaction. It commits when fn returns nil, and rolls back otherwise. If the
+// transaction collides with another one, all of it runs again, fn included.
+// A Store from WithTx is already inside its caller's transaction: fn just
+// joins it.
 func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
 	if s.tx != nil {
 		return fn(s.q)
@@ -47,25 +42,32 @@ func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) er
 	})
 }
 
+// tryTx makes one attempt at running fn inside a database transaction.
 func (s *Store) tryTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
+	// Our row locks rely on READ COMMITTED: every statement sees all the work
+	// committed before it started, even work we just waited for. Ask for it,
+	// so a different default on the server can't quietly break that.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return fmt.Errorf("begin : %w", err)
+		return fmt.Errorf("begin: %w", err)
 	}
-	// Rollback is a no op once the transaction has commited,so deffering it
-	// covers every early return,and even a panic,in one line.
+	// Rollback is a no-op once the transaction has committed, so deferring it
+	// covers every early return, and even a panic, in one line.
 	defer tx.Rollback(ctx)
 
 	if err := fn(s.q.WithTx(tx)); err != nil {
 		return err
 	}
+	// Deferred constraints, like our balance check, run here, at commit.
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
 }
 
-// PostTransaction() records the transaction and all of its tranaction and all of its entries atomically.
+// PostTransaction records a transaction and all of its entries atomically:
+// either every entry is stored, or none are. Postgres rejects the whole thing
+// at commit if its debits and credits don't balance.
 func (s *Store) PostTransaction(ctx context.Context, nt NewTransaction) (Transaction, error) {
 	var posted Transaction
 	err := s.inTx(ctx, func(q *walletdb.Queries) error {
@@ -74,17 +76,17 @@ func (s *Store) PostTransaction(ctx context.Context, nt NewTransaction) (Transac
 		return err
 	})
 	if err != nil {
-		return Transaction{}, fmt.Errorf("post transaction : %w", err)
+		return Transaction{}, fmt.Errorf("post transaction: %w", err)
 	}
 	return posted, nil
 }
 
-// insertTransaction inserts a tranaction and its entries with q which must
-// in bound to a db tranaction: on its own,it isnntt atmoic
+// insertTransaction inserts a transaction and its entries with q, which must
+// be bound to a database transaction: on its own, it isn't atomic.
 func insertTransaction(ctx context.Context, q *walletdb.Queries, nt NewTransaction) (Transaction, error) {
 	journal, err := q.CreateTransaction(ctx, nt.Description)
 	if err != nil {
-		return Transaction{}, fmt.Errorf("insert tranaction: %v", err)
+		return Transaction{}, fmt.Errorf("insert transaction: %w", err)
 	}
 	posted := Transaction{Transaction: journal}
 	for _, p := range nt.Postings {

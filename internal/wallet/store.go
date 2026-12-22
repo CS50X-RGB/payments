@@ -56,10 +56,11 @@ func NewStore(pool *pgxpool.Pool) *Store {
 
 // WithTx returns a Store that runs everything inside tx,a transaction that
 // belongs to the caller: the caller commits it,and retires it.
-func (s *Store) WithTx(tx pgx.Tx) *Store {
-	return &Store{pool: s.pool, q: s.q.WithTx(tx), tx: tx}
-}
-
+//
+//	func (s *Store) WithTx(tx pgx.Tx) *Store {
+//		return &Store{pool: s.pool, q: s.q.WithTx(tx), tx: tx}
+//	}
+//
 // CreateAccount() opens a new account.OwnerId is nil for system accounts.
 func (s *Store) CreateAccount(ctx context.Context, a NewAccount) (Account, error) {
 	acc, err := s.q.CreateAccount(ctx, a)
