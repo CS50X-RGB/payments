@@ -44,3 +44,6 @@ func loadConfig(env *config.Env) (Config, error) {
 
 	return c, env.Err()
 }
+
+func branch() {
+}
