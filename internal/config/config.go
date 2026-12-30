@@ -3,12 +3,14 @@ package config
 import "os"
 
 type Config struct {
-	HTTPPort string
+	HTTPPort    string
+	DatabaseURL string
 }
 
 func Load() Config {
 	return Config{
-		HTTPPort: getEnv("HTTP_PORT", "8080"),
+		HTTPPort:    getEnv("HTTP_PORT", "8080"),
+		DatabaseURL: getEnv("DATABASE_URL", "postgres://payments:payments_dev@localhost:5432/payments?sslmode=disable"),
 	}
 }
 
