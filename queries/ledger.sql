@@ -9,3 +9,8 @@ SELECT COALESCE(
   0)::BIGINT as balance
 FROM ledger_entries
 WHERE account_id = $1;
+
+-- name: CreateAccount :one 
+INSERT INTO accounts (
+    id,owner_id,currency
+) VALUES ($1,$2,$3) RETURNING *;

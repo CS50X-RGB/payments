@@ -11,6 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createAccount = `-- name: CreateAccount :one
+INSERT INTO accounts (
+    id,owner_id,currency
+) VALUES ($1,$2,$3) RETURNING id, owner_id, currency, created_at
+`
+
+type CreateAccountParams struct {
+	ID       pgtype.UUID
+	OwnerID  pgtype.UUID
+	Currency string
+}
+
+func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error) {
+	row := q.db.QueryRow(ctx, createAccount, arg.ID, arg.OwnerID, arg.Currency)
+	var i Account
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Currency,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getAccountBalance = `-- name: GetAccountBalance :one
 SELECT COALESCE(
     SUM(
