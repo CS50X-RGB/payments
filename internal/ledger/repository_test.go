@@ -2,12 +2,12 @@ package ledger
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/CS50X-RGB/payments/internal/db"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -33,14 +33,14 @@ func TestGetBalance_EmptyAccount(t *testing.T) {
 	queries := db.New(pool)
 	repo := NewRepository(queries, pool)
 
-	accountID := pgtype.UUID{
-		Bytes: [16]byte{1},
-		Valid: true,
+	accountID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	ownerID := pgtype.UUID{
-		Bytes: [16]byte{2},
-		Valid: true,
+	ownerID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	err = repo.CreateAccount(ctx, accountID, ownerID, "INR")
@@ -122,4 +122,104 @@ func TestCreateTransfer_DoubleEntry(t *testing.T) {
 			`DELETE FROM accounts WHERE id = $1 OR id = $2`, fromID, toId,
 		)
 	})
+}
+
+func TestCreateTransfer_RollbackOnFailure(t *testing.T) {
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := NewRepository(db.New(pool), pool)
+
+	fromID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	toID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ownerID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	txID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repo.CreateAccount(ctx, fromID, ownerID, "INR"); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx,
+			`DELETE FROM ledger_entries WHERE account_id = $1 OR account_id = $2`,
+			fromID, toID,
+		)
+		_, _ = pool.Exec(ctx,
+			`DELETE FROM ledger_transactions WHERE id = $1`,
+			txID,
+		)
+		_, _ = pool.Exec(ctx,
+			`DELETE FROM accounts WHERE id = $1`,
+			fromID,
+		)
+	})
+
+	reference := fmt.Sprintf("rollback-test-%x", txID.Bytes)
+
+	err = repo.CreateTransfer(
+		ctx,
+		txID,
+		reference,
+		"Test rollback",
+		fromID,
+		toID,
+		500,
+	)
+
+	if err == nil {
+		t.Fatal("expected transfer to fail")
+	}
+
+	balance, err := repo.GetBalance(ctx, fromID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if balance != 0 {
+		t.Fatalf("expected source balance 0 after rollback, got %d", balance)
+	}
+
+	var transactionCount int
+
+	err = pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM ledger_transactions WHERE id = $1`,
+		txID,
+	).Scan(&transactionCount)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if transactionCount != 0 {
+		t.Fatalf("expected transaction to be rolled back, found %d", transactionCount)
+	}
 }
