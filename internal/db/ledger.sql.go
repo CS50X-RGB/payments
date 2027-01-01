@@ -35,6 +35,73 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (A
 	return i, err
 }
 
+const createLedgerEntry = `-- name: CreateLedgerEntry :one
+INSERT INTO ledger_entries (
+   id,
+   transaction_id,
+   account_id,
+   entry_type,
+   amount 
+) VALUES ($1,$2,$3,$4,$5)
+RETURNING id, transaction_id, account_id, entry_type, amount, created_at
+`
+
+type CreateLedgerEntryParams struct {
+	ID            pgtype.UUID
+	TransactionID pgtype.UUID
+	AccountID     pgtype.UUID
+	EntryType     string
+	Amount        int64
+}
+
+func (q *Queries) CreateLedgerEntry(ctx context.Context, arg CreateLedgerEntryParams) (LedgerEntry, error) {
+	row := q.db.QueryRow(ctx, createLedgerEntry,
+		arg.ID,
+		arg.TransactionID,
+		arg.AccountID,
+		arg.EntryType,
+		arg.Amount,
+	)
+	var i LedgerEntry
+	err := row.Scan(
+		&i.ID,
+		&i.TransactionID,
+		&i.AccountID,
+		&i.EntryType,
+		&i.Amount,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createLedgerTransaction = `-- name: CreateLedgerTransaction :one
+INSERT INTO ledger_transactions (
+    id,
+    reference,
+    description
+)
+VALUES ($1, $2, $3)
+RETURNING id, reference, description, created_at
+`
+
+type CreateLedgerTransactionParams struct {
+	ID          pgtype.UUID
+	Reference   string
+	Description pgtype.Text
+}
+
+func (q *Queries) CreateLedgerTransaction(ctx context.Context, arg CreateLedgerTransactionParams) (LedgerTransaction, error) {
+	row := q.db.QueryRow(ctx, createLedgerTransaction, arg.ID, arg.Reference, arg.Description)
+	var i LedgerTransaction
+	err := row.Scan(
+		&i.ID,
+		&i.Reference,
+		&i.Description,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getAccountBalance = `-- name: GetAccountBalance :one
 SELECT COALESCE(
     SUM(

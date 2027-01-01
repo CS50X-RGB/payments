@@ -31,7 +31,7 @@ func TestGetBalance_EmptyAccount(t *testing.T) {
 	}
 
 	queries := db.New(pool)
-	repo := NewRepository(queries)
+	repo := NewRepository(queries, pool)
 
 	accountID := pgtype.UUID{
 		Bytes: [16]byte{1},
@@ -56,4 +56,70 @@ func TestGetBalance_EmptyAccount(t *testing.T) {
 	if balance != 0 {
 		t.Fatalf("expected balance 0, got %d", balance)
 	}
+}
+
+func TestCreateTransfer_DoubleEntry(t *testing.T) {
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := NewRepository(db.New(pool), pool)
+
+	fromID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	toId, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ownerId, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	txId, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = repo.CreateAccount(ctx, fromID, ownerId, "INR")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = repo.CreateAccount(ctx, toId, ownerId, "INR")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx,
+			`DELETE FROM ledger_entries WHERE account_id = $1 OR account_id = $2`, fromID, toId,
+		)
+
+		_, _ = pool.Exec(ctx,
+			`DELETE FROM ledger_transactions WHERE id = $1`, txId,
+		)
+
+		_, _ = pool.Exec(ctx,
+			`DELETE FROM accounts WHERE id = $1 OR id = $2`, fromID, toId,
+		)
+	})
 }
