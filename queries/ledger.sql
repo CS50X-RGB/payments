@@ -35,3 +35,10 @@ INSERT INTO ledger_entries (
    amount 
 ) VALUES ($1,$2,$3,$4,$5)
 RETURNING *;
+
+
+-- name: LockAccount :one 
+SELECT id 
+FROM accounts
+WHERE id = $1 
+FOR UPDATE;

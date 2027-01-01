@@ -121,3 +121,17 @@ func (q *Queries) GetAccountBalance(ctx context.Context, accountID pgtype.UUID) 
 	err := row.Scan(&balance)
 	return balance, err
 }
+
+const lockAccount = `-- name: LockAccount :one
+SELECT id 
+FROM accounts
+WHERE id = $1 
+FOR UPDATE
+`
+
+func (q *Queries) LockAccount(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAccount, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
